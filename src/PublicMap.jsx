@@ -1,22 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { supabase } from "./supabase.js";
-
-const SEVERITY_COLOR = {
-  critical: "#ef4444",
-  urgent: "#f97316",
-  watch: "#3b82f6",
-  info: "#22c55e",
-};
-
-const SEVERITY_ORDER = { critical: 0, urgent: 1, watch: 2, info: 3 };
-
-function timeAgo(ts) {
-  if (!ts) return "";
-  const diff = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  return `${Math.floor(diff / 3600)}h ago`;
-}
+import { SEVERITY_COLOR, SEVERITY_RANK as SEVERITY_ORDER, timeAgo } from "./utils/incidents.js";
 
 export default function PublicMap() {
   const [incidents, setIncidents] = useState([]);
@@ -26,15 +12,12 @@ export default function PublicMap() {
   const leafletMapRef = useRef(null);
   const markersRef = useRef({});
 
-  /* ── Load Leaflet dynamically (already bundled by react-leaflet) ── */
+  /* ── Initialize Leaflet map ── */
   useEffect(() => {
-    let L;
     let map;
     let sub;
 
     async function init() {
-      // Dynamically import leaflet so this file doesn't break SSR/tree-shaking
-      L = (await import("leaflet")).default;
       // Fix default icon paths broken by Vite
       delete L.Icon.Default.prototype._getIconUrl;
       L.Icon.Default.mergeOptions({

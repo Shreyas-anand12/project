@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { supabase } from "./supabase.js";
+import { getMyReports } from "./utils/incidents.js";
 
 export default function Login({ onLogin }) {
-  const [email, setEmail]       = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading]   = useState(false);
-  const [error, setError]       = useState("");
-  const [mode, setMode]         = useState("login"); // "login" | "signup"
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const latestReport = getMyReports()[0];
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -14,21 +15,9 @@ export default function Login({ onLogin }) {
     setError("");
 
     try {
-      let result;
-      if (mode === "login") {
-        result = await supabase.auth.signInWithPassword({ email, password });
-      } else {
-        result = await supabase.auth.signUp({ email, password });
-      }
-
+      const result = await supabase.auth.signInWithPassword({ email, password });
       if (result.error) throw result.error;
-
-      if (mode === "signup" && !result.data.session) {
-        setError("Check your email to confirm your account, then log in.");
-        setMode("login");
-      } else {
-        onLogin(result.data.session);
-      }
+      onLogin(result.data.session);
     } catch (err) {
       setError(err.message || "Authentication failed.");
     }
@@ -42,25 +31,34 @@ export default function Login({ onLogin }) {
         <h1>RescueGrid</h1>
         <p className="login-sub">Dispatcher Operations Platform</p>
 
-        <div className="login-tabs">
-          <button className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(""); }}>Sign in</button>
-          <button className={mode === "signup" ? "active" : ""} onClick={() => { setMode("signup"); setError(""); }}>Create account</button>
-        </div>
-
         <form onSubmit={handleSubmit} className="login-form">
           <label className="login-field">
             <span>Email</span>
-            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="dispatcher@rescuegrid.ops" required autoFocus />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="dispatcher@rescuegrid.ops"
+              required
+              autoFocus
+            />
           </label>
           <label className="login-field">
             <span>Password</span>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required minLength={6} />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              required
+              minLength={6}
+            />
           </label>
 
           {error && <div className="login-error">{error}</div>}
 
           <button type="submit" className="login-btn" disabled={loading}>
-            {loading ? "Please wait…" : mode === "login" ? "Sign in to dispatch" : "Create dispatcher account"}
+            {loading ? "Please wait…" : "Sign in to dispatch"}
           </button>
         </form>
 
@@ -70,8 +68,22 @@ export default function Login({ onLogin }) {
 
         <div className="login-divider">or</div>
 
-        <a href="/report" target="_blank" className="login-report-btn">
+        <a href="/report" target="_blank" rel="noreferrer" className="login-report-btn">
           🚨 Submit a public emergency report
+        </a>
+        <a
+          href={latestReport ? `/track/${latestReport.id}` : "/track"}
+          className="login-report-btn"
+          style={{
+            marginTop: 10,
+            background: "rgba(63, 198, 193, 0.1)",
+            borderColor: "rgba(63, 198, 193, 0.35)",
+            color: "#3fc6c1"
+          }}
+        >
+          {latestReport
+            ? `🚑 Track your report (${latestReport.type})`
+            : "🚑 Track a report & vehicle"}
         </a>
       </div>
     </div>

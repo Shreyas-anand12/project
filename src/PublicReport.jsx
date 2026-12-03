@@ -1,6 +1,7 @@
 import React, { useState, useRef } from "react";
 import { supabase } from "./supabase.js";
 import { analyzeSavedReport } from "./ai.js";
+import { moreUrgent, classifyReport as classifyType, saveMyReport } from "./utils/incidents.js";
 
 // Common emergencies shown in the dropdown. Picking one is faster than typing,
 // and gives dispatch a type, category and starting urgency straight away.
@@ -18,21 +19,7 @@ const COMMON_ISSUES = [
   { value: "other",    label: "❓ Something else",                                type: "General emergency", category: "General",  icon: "alert",   severity: "watch" }
 ];
 
-const SEVERITY_RANK = { critical: 0, urgent: 1, watch: 2 };
-const moreUrgent = (a, b) => (SEVERITY_RANK[a] <= SEVERITY_RANK[b] ? a : b);
-
 const EMPTY_FORM = { issue: "", description: "", location: "", peopleAffected: "1", photo: null, photoName: null, lat: null, lng: null };
-
-function classifyType(desc) {
-  const t = desc.toLowerCase();
-  if (t.includes("fire") || t.includes("smoke") || t.includes("burn")) return { type: "Structure fire", category: "Fire", icon: "fire" };
-  if (t.includes("heart") || t.includes("breath") || t.includes("chest") || t.includes("unconscious") || t.includes("medical")) return { type: "Medical emergency", category: "Medical", icon: "medical" };
-  if (t.includes("crash") || t.includes("collision") || t.includes("accident") || t.includes("vehicle")) return { type: "Vehicle collision", category: "Traffic", icon: "car" };
-  if (t.includes("flood") || t.includes("water")) return { type: "Flooding", category: "Natural", icon: "cloud" };
-  if (t.includes("gas") || t.includes("chemical") || t.includes("hazmat")) return { type: "Hazmat / Gas", category: "Hazmat", icon: "alert" };
-  if (t.includes("shoot") || t.includes("gun") || t.includes("weapon")) return { type: "Armed threat", category: "Security", icon: "alert" };
-  return { type: "General emergency", category: "General", icon: "alert" };
-}
 
 export default function PublicReport() {
   const [step, setStep] = useState(1); // 1=form, 2=submitting, 3=done, 4=error
@@ -149,6 +136,7 @@ export default function PublicReport() {
     ]);
     results.forEach(r => r.error && console.error(r.error));
 
+    saveMyReport(incident);
     setReportId(id);
     setStep(3);
 
@@ -162,9 +150,24 @@ export default function PublicReport() {
       <div className="public-success">
         <div className="public-success-icon">✅</div>
         <h2>Report received</h2>
-        <p>Emergency services have been notified. Your report ID is <strong>{reportId}</strong>.</p>
+        <p>Emergency services have been notified. Your report ID is <strong>{reportId}</strong> (saved automatically on this device).</p>
         <p className="public-success-note">If this is life-threatening, call <strong>911</strong> immediately.</p>
-        <button className="pub-btn-primary" onClick={() => { setStep(1); setForm(EMPTY_FORM); }}>
+        <a
+          href={`/track/${reportId}`}
+          className="pub-btn-primary"
+          style={{ display: "inline-block", textDecoration: "none", marginBottom: 10 }}
+        >
+          🚑 Track Report &amp; Live Vehicle Map
+        </a>
+        <button
+          type="button"
+          className="pub-btn-primary"
+          style={{ background: "#1e293b", marginBottom: 10 }}
+          onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/track/${reportId}`)}
+        >
+          📋 Copy Tracking Link
+        </button>
+        <button className="pub-btn-primary" style={{ background: "#334155" }} onClick={() => { setStep(1); setForm(EMPTY_FORM); }}>
           Submit another report
         </button>
       </div>

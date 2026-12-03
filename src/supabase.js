@@ -35,6 +35,18 @@ export async function upsertDispatch(item) {
   if (error) console.error("upsertDispatch:", error);
 }
 
+export async function updateVehicleLocation(dispatchId, vehicle_lat, vehicle_lng) {
+  const { error } = await supabase
+    .from("dispatch_queue")
+    .update({ vehicle_lat, vehicle_lng })
+    .eq("id", dispatchId);
+  if (error) {
+    console.error("updateVehicleLocation:", error);
+    return false;
+  }
+  return true;
+}
+
 export async function fetchActivity() {
   const { data, error } = await supabase
     .from("activity")

@@ -1,192 +1,17 @@
 import React, { useMemo, useRef, useState, useEffect, useCallback } from "react";
-import { supabase, fetchIncidents, fetchDispatchQueue, fetchActivity, upsertIncident, upsertDispatch, insertActivity, fetchSubmittedCount } from "./supabase.js";
+import { supabase, fetchIncidents, fetchDispatchQueue, fetchActivity, upsertIncident, upsertDispatch, updateVehicleLocation, insertActivity, fetchSubmittedCount } from "./supabase.js";
 import MapView from "./MapView";
 import LocationPicker from "./Locationpicker";
 import LanguageSelector from "./LanguageSelector";
 import Login from "./Login";
 import { previewAnalysis } from "./ai.js";
+import { SEVERITY_RANK, CATEGORY_ICONS, moreUrgent, classifyReport } from "./utils/incidents.js";
+import { navItems, MAP_CENTER, initialIncidents, initialDispatchQueue, resources, initialActivity } from "./data/seedData.js";
+import { Icon, TiltCard } from "./components/Icon.jsx";
+import StatusDropdown from "./components/StatusDropdown.jsx";
+import AiChat from "./AiChat";
 import { LanguageProvider, useLanguage } from "./i18n/LanguageContext";
 import "./map.css";
-
-const navItems = [
-  { key: "navCommandCenter", icon: "grid" },
-  { key: "navLiveMap", icon: "map" },
-  { key: "navDispatchQueue", icon: "radio" },
-  { key: "navResources", icon: "users" },
-  { key: "navReports", icon: "archive" }
-];
-
-// Placeholder city center — swap for wherever RescueGrid is actually
-// deployed. All incident lat/lng below are jittered around this point.
-const MAP_CENTER = [12.9716, 77.5946];
-
-const initialIncidents = [
-  {
-    id: "RG-1048",
-    type: "Structure fire",
-    category: "Fire",
-    location: "MG Road, Bengaluru",
-    detail: "South entrance, smoke visible from roofline",
-    distance: "0.8 km",
-    severity: "critical",
-    status: "Awaiting engine",
-    eta: "04:12",
-    units: "E-14, T-06",
-    lat: 12.9756,
-    lng: 77.6097,
-    icon: "fire"
-  },
-  {
-    id: "RG-1051",
-    type: "Cardiac response",
-    category: "Medical",
-    location: "Indiranagar, Bengaluru",
-    detail: "Adult patient, third-floor unit",
-    distance: "1.4 km",
-    severity: "urgent",
-    status: "Medic en route",
-    eta: "02:18",
-    units: "M-07",
-    lat: 12.9784,
-    lng: 77.6408,
-    icon: "medical"
-  },
-  {
-    id: "RG-1043",
-    type: "Vehicle collision",
-    category: "Traffic",
-    location: "Silk Board Junction, Bengaluru",
-    detail: "Two vehicles, possible entrapment",
-    distance: "2.1 km",
-    severity: "urgent",
-    status: "Scene secured",
-    eta: "07:46",
-    units: "P-22, M-03",
-    lat: 12.9176,
-    lng: 77.6233,
-    icon: "car"
-  },
-  {
-    id: "RG-1038",
-    type: "Gas odor",
-    category: "Hazmat",
-    location: "Whitefield, Bengaluru",
-    detail: "Commercial block evacuation in progress",
-    distance: "3.0 km",
-    severity: "watch",
-    status: "Utility notified",
-    eta: "11:30",
-    units: "H-02",
-    lat: 12.9698,
-    lng: 77.7499,
-    icon: "alert"
-  }
-];
-
-const initialDispatchQueue = [
-  {
-    id: "D-204",
-    call: "Cardiac response",
-    area: "Northpoint",
-    asset: "Medic 07",
-    lead: "A. Monroe",
-    priority: "Priority 1",
-    status: "En route",
-    time: "02:18"
-  },
-  {
-    id: "D-203",
-    call: "Structure fire",
-    area: "Westhaven",
-    asset: "Engine 14",
-    lead: "S. Patel",
-    priority: "Priority 1",
-    status: "Dispatching",
-    time: "04:12"
-  },
-  {
-    id: "D-201",
-    call: "Vehicle collision",
-    area: "Cedar District",
-    asset: "Patrol 22",
-    lead: "J. Ellis",
-    priority: "Priority 2",
-    status: "On scene",
-    time: "07:46"
-  },
-  {
-    id: "D-199",
-    call: "Gas odor",
-    area: "Edison Row",
-    asset: "Hazmat 02",
-    lead: "K. Reyes",
-    priority: "Priority 2",
-    status: "Monitoring",
-    time: "11:30"
-  }
-];
-
-const resources = [
-  {
-    label: "Engine companies",
-    value: "14 / 16",
-    percent: 88,
-    detail: "2 units offline",
-    tone: "orange"
-  },
-  {
-    label: "Medic units",
-    value: "9 / 10",
-    percent: 90,
-    detail: "1 unit restocking",
-    tone: "green"
-  },
-  {
-    label: "Patrol vehicles",
-    value: "22 / 24",
-    percent: 92,
-    detail: "Coverage nominal",
-    tone: "blue"
-  },
-  {
-    label: "Special operations",
-    value: "5 / 6",
-    percent: 83,
-    detail: "1 hazmat unit active",
-    tone: "red"
-  }
-];
-
-const initialActivity = [
-  {
-    time: "10:42:18",
-    title: "Medic 07 accepted dispatch",
-    detail: "Northpoint Apartments",
-    icon: "medical",
-    tone: "green"
-  },
-  {
-    time: "10:41:56",
-    title: "Traffic control requested",
-    detail: "Cedar & 8th Avenue",
-    icon: "car",
-    tone: "blue"
-  },
-  {
-    time: "10:40:13",
-    title: "Engine 14 assigned",
-    detail: "Westhaven Market",
-    icon: "fire",
-    tone: "orange"
-  },
-  {
-    time: "10:36:02",
-    title: "Weather advisory updated",
-    detail: "Visibility reduced in east sector",
-    icon: "cloud",
-    tone: "slate"
-  }
-];
 
 // ─── AI prank-detection ─────────────────────────────────────────────────────
 // Runs on the server (netlify/functions/analyze.mjs) so the Gemini key never
@@ -197,45 +22,10 @@ async function analyzeReportWithGemini({ description, location, peopleAffected, 
 // ────────────────────────────────────────────────────────────────────────────
 
 // Looks at the free-text description someone types into the simulator and
-// guesses a reasonable category/icon for it, so submitted reports slot into
-// the same visual language as the seeded incidents.
-function classifyReport(description) {
-  const text = description.toLowerCase();
-
-  if (/(fire|smoke|blaze|burn)/.test(text)) {
-    return { icon: "fire", category: "Fire", type: "Reported fire" };
-  }
-  if (/(cardiac|medical|injur|hurt|unconscious|bleeding|collapsed)/.test(text)) {
-    return { icon: "medical", category: "Medical", type: "Medical emergency" };
-  }
-  if (/(crash|collision|accident|vehicle|car)/.test(text)) {
-    return { icon: "car", category: "Traffic", type: "Vehicle incident" };
-  }
-  if (/(gas|hazmat|chemical|leak|odor|spill)/.test(text)) {
-    return { icon: "alert", category: "Hazmat", type: "Hazard report" };
-  }
-
-  return { icon: "alert", category: "General", type: "Reported emergency" };
-}
-
 function severityFromPeopleAffected(count) {
   if (count >= 5) return "critical";
   if (count >= 1) return "urgent";
   return "watch";
-}
-
-// ─── Urgency ordering for the officer's dashboard ──────────────────────────
-const SEVERITY_RANK = { critical: 0, urgent: 1, watch: 2 };
-const CATEGORY_ICONS = {
-  Fire: "fire", Medical: "medical", Traffic: "car", Natural: "cloud",
-  Hazmat: "alert", Security: "alert", General: "alert"
-};
-
-// The more urgent of two severities (AI may raise urgency, never lower it).
-function moreUrgent(a, b) {
-  if (!(b in SEVERITY_RANK)) return a;
-  if (!(a in SEVERITY_RANK)) return b;
-  return SEVERITY_RANK[a] <= SEVERITY_RANK[b] ? a : b;
 }
 
 // Most urgent first; reports the AI flagged as possible pranks go below real
@@ -277,204 +67,6 @@ function jitterAroundCenter([lat, lng], spreadKm = 4) {
   return { lat: lat + dLat, lng: lng + dLng };
 }
 
-function Icon({ name, size = 18, stroke = 1.8 }) {
-  const props = {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: stroke,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": "true"
-  };
-
-  switch (name) {
-    case "grid":
-      return (
-        <svg {...props}>
-          <rect x="3" y="3" width="7" height="7" rx="1" />
-          <rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" />
-          <rect x="14" y="14" width="7" height="7" rx="1" />
-        </svg>
-      );
-    case "map":
-      return (
-        <svg {...props}>
-          <path d="m9 18-6 3V6l6-3 6 3 6-3v15l-6 3-6-3Z" />
-          <path d="M9 3v15M15 6v15" />
-        </svg>
-      );
-    case "radio":
-      return (
-        <svg {...props}>
-          <path d="M4 8.5a8 8 0 0 1 16 0" />
-          <path d="M7 11a5 5 0 0 1 10 0" />
-          <circle cx="12" cy="15" r="2.2" />
-          <path d="M12 17.2V21M5 21h14" />
-        </svg>
-      );
-    case "users":
-      return (
-        <svg {...props}>
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      );
-    case "archive":
-      return (
-        <svg {...props}>
-          <path d="M4 7h16v13H4z" />
-          <path d="M3 4h18v3H3zM9 11h6" />
-        </svg>
-      );
-    case "settings":
-      return (
-        <svg {...props}>
-          <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />
-          <path d="m19.4 15 .1.1a2 2 0 1 1-2.8 2.8l-.1-.1a2 2 0 0 0-3.4 1.4v.3a2 2 0 1 1-4 0v-.2A2 2 0 0 0 5.8 18l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A2 2 0 0 0 1.6 12H1.4a2 2 0 1 1 0-4h.2a2 2 0 0 0 1.4-3.4l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A2 2 0 0 0 9.2.4V.2a2 2 0 1 1 4 0v.2A2 2 0 0 0 16.6 4l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A2 2 0 0 0 20.8 10h.2a2 2 0 1 1 0 4h-.2a2 2 0 0 0-1.4 1Z" />
-        </svg>
-      );
-    case "search":
-      return (
-        <svg {...props}>
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-      );
-    case "bell":
-      return (
-        <svg {...props}>
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" />
-        </svg>
-      );
-    case "clock":
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 2" />
-        </svg>
-      );
-    case "chevron":
-      return (
-        <svg {...props}>
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      );
-    case "arrow-up":
-      return (
-        <svg {...props}>
-          <path d="M12 19V5M6 11l6-6 6 6" />
-        </svg>
-      );
-    case "arrow-down":
-      return (
-        <svg {...props}>
-          <path d="M12 5v14M18 13l-6 6-6-6" />
-        </svg>
-      );
-    case "arrow-right":
-      return (
-        <svg {...props}>
-          <path d="M5 12h14M13 6l6 6-6 6" />
-        </svg>
-      );
-    case "fire":
-      return (
-        <svg {...props}>
-          <path d="M12.5 21c4.2-.3 7-3.1 7-7 0-3.5-2-6.2-5.5-8.7.2 2.4-.7 4-2.3 4.8.1-3.7-1.8-6.1-4.2-7.8C8 6.8 4.5 9.8 4.5 14c0 3.6 2.8 6.7 8 7Z" />
-          <path d="M10.2 16.4c0-1.5.8-2.7 2.2-3.8.8 1 1.4 2 1.4 3.3 0 1.2-.6 2.1-1.8 2.6-1-.3-1.8-1-1.8-2.1Z" />
-        </svg>
-      );
-    case "medical":
-      return (
-        <svg {...props}>
-          <path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z" />
-          <path d="M12 8v8M8 12h8" />
-        </svg>
-      );
-    case "car":
-      return (
-        <svg {...props}>
-          <path d="m5 17-1 2v2M19 17l1 2v2M4 17h16l-1.5-6h-13L4 17Z" />
-          <path d="m7 11 1.5-4h7l1.5 4M7 17h.01M17 17h.01" />
-        </svg>
-      );
-    case "alert":
-      return (
-        <svg {...props}>
-          <path d="m12 3 9 17H3L12 3Z" />
-          <path d="M12 9v4M12 17h.01" />
-        </svg>
-      );
-    case "check":
-      return (
-        <svg {...props}>
-          <path d="m5 12 4 4L19 6" />
-        </svg>
-      );
-    case "plus":
-      return (
-        <svg {...props}>
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      );
-    case "more":
-      return (
-        <svg {...props}>
-          <circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" />
-          <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
-          <circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" />
-        </svg>
-      );
-    case "pulse":
-      return (
-        <svg {...props}>
-          <path d="M3 12h4l2-6 4 12 2-6h6" />
-        </svg>
-      );
-    case "shield":
-      return (
-        <svg {...props}>
-          <path d="M12 3 20 6v5c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V6l8-3Z" />
-          <path d="m9 12 2 2 4-4" />
-        </svg>
-      );
-    case "cloud":
-      return (
-        <svg {...props}>
-          <path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 9.5 4.5 4.5 0 0 0 7 18Z" />
-        </svg>
-      );
-    default:
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="8" />
-        </svg>
-      );
-  }
-}
-
-/**
- * TiltCard wraps a panel in a lightweight 3D tilt effect that follows the
- * pointer. It only rotates while the pointer is over the card, and resets
- * smoothly on leave, so it never fires on page load or scroll.
- */
-// Tilt-on-hover was removed: it fired on any mouse movement inside a panel,
-// including over buttons and the interactive map, which felt broken rather
-// than nice. TiltCard now just renders a plain panel with the same classes
-// (so existing styling/spacing is untouched), with no rotation behavior.
-function TiltCard({ as: Tag = "div", className = "", children, ...rest }) {
-  return (
-    <Tag className={`tilt-card ${className}`} {...rest}>
-      {children}
-    </Tag>
-  );
-}
-
 const emptyReportForm = {
   description: "",
   location: "",
@@ -484,72 +76,6 @@ const emptyReportForm = {
   photo: null,
   photoName: null
 };
-
-const DISPATCH_STATUSES = [
-  "Reported", "Dispatching", "En route", "On scene",
-  "Monitoring", "Acknowledged", "Resolved", "Flagged"
-];
-
-const STATUS_COLORS = {
-  "Reported":     { bg: "#e8f5f2", color: "#0a7c62" },
-  "Dispatching":  { bg: "#fff4e0", color: "#b56a00" },
-  "En route":     { bg: "#e8f0ff", color: "#3a5fd9" },
-  "On scene":     { bg: "#f3e8ff", color: "#7c3aed" },
-  "Monitoring":   { bg: "#f0f4f8", color: "#475569" },
-  "Acknowledged": { bg: "#e8f5f2", color: "#0a7c62" },
-  "Resolved":     { bg: "#f0fdf4", color: "#15803d" },
-  "Flagged":      { bg: "#fff0f0", color: "#c0392b" },
-};
-
-function StatusDropdown({ value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  React.useEffect(() => {
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handle);
-    return () => document.removeEventListener("mousedown", handle);
-  }, []);
-
-  const colors = STATUS_COLORS[value] || { bg: "#f0f4f8", color: "#475569" };
-
-  return (
-    <div ref={ref} className="custom-status-wrap">
-      <button
-        className="custom-status-btn"
-        style={{ background: colors.bg, color: colors.color, borderColor: colors.color + "40" }}
-        onClick={() => setOpen(o => !o)}
-        type="button"
-      >
-        {value}
-        <svg width="10" height="6" viewBox="0 0 10 6" fill="none" style={{ marginLeft: 5, opacity: 0.6 }}>
-          <path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
-        </svg>
-      </button>
-
-      {open && (
-        <div className="custom-status-menu">
-          {DISPATCH_STATUSES.map(s => {
-            const c = STATUS_COLORS[s] || { bg: "#f0f4f8", color: "#475569" };
-            return (
-              <button
-                key={s}
-                className={`custom-status-option ${s === value ? "is-selected" : ""}`}
-                type="button"
-                onClick={() => { onChange(s); setOpen(false); }}
-              >
-                <span className="custom-status-dot" style={{ background: c.color }} />
-                {s}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Dashboard({ session, onSignOut }) {
   const { language, hasChosenLanguage, setLanguage, t, languages } = useLanguage();
@@ -1847,7 +1373,36 @@ function Dashboard({ session, onSignOut }) {
                             />
                           </td>
                           <td>
-                            <strong className="eta-value">{item.time}</strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <strong className="eta-value">{item.time}</strong>
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                style={{ padding: "4px 8px", fontSize: 11 }}
+                                title="Broadcast responder GPS to live tracker"
+                                onClick={() => {
+                                  if (!navigator.geolocation) return;
+                                  navigator.geolocation.getCurrentPosition(async (pos) => {
+                                    const ok = await updateVehicleLocation(
+                                      item.id,
+                                      pos.coords.latitude,
+                                      pos.coords.longitude
+                                    );
+                                    if (ok) {
+                                      setDispatchQueue((q) =>
+                                        q.map((d) =>
+                                          d.id === item.id
+                                            ? { ...d, vehicle_lat: pos.coords.latitude, vehicle_lng: pos.coords.longitude }
+                                            : d
+                                        )
+                                      );
+                                    }
+                                  });
+                                }}
+                              >
+                                📍 GPS
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -2286,6 +1841,7 @@ function Dashboard({ session, onSignOut }) {
             </div>
           </div>
         )}
+        <AiChat incidents={incidents} dispatchQueue={dispatchQueue} activity={activity} />
       </main>
     </div>
   );

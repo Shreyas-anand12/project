@@ -2,12 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-
-const SEVERITY_COLOR = {
-  critical: "#ef4444",
-  urgent: "#f59e0b",
-  watch: "#3b82f6"
-};
+import { SEVERITY_COLOR } from "./utils/incidents.js";
 
 // Leaflet needs actual DOM/CSS for markers rather than an emoji or default
 // pin, so we build a small pulsing dot per incident using a divIcon. This

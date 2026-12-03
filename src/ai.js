@@ -56,3 +56,16 @@ export async function previewAnalysis({ description, location, peopleAffected, p
     return UNVERIFIED;
   }
 }
+
+// Dispatcher AI chat assistant (login required).
+export async function askAssistant(prompt, context = "") {
+  const { ok, data } = await post(
+    "analyze",
+    { mode: "chat", prompt, context },
+    { auth: true, timeoutMs: 20000 }
+  );
+  if (!ok || !data?.reply) {
+    throw new Error(data?.error || "AI assistant unavailable right now.");
+  }
+  return data.reply;
+}
